@@ -95,7 +95,7 @@ async function importBackup(file: ExportFile, mode: ImportMode): Promise<ImportR
     ),
   )
 
-  await db.transaction('rw', db.plants, db.options, async () => {
+  await db.transaction('rw', db.plants, db.options, db.tombstones, async () => {
     if (mode === 'replace') {
       await optionsRepo.replaceAll(file.options)
       await plantsRepo.replaceAll(plants)

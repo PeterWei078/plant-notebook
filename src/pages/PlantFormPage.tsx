@@ -46,7 +46,7 @@ export function PlantFormPage() {
     if (!id) return
     plantsRepo.get(id).then((plant) => {
       if (plant) {
-        const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = normalizePlant(plant)
+        const { id: _id, createdAt: _c, updatedAt: _u, changedAt: _ch, ...rest } = normalizePlant(plant)
         setForm(rest)
       }
       setLoaded(true)

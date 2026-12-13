@@ -60,7 +60,10 @@ export interface Plant {
   favorite: boolean
   lastQuizAt: number | null
   createdAt: number
+  /** "Last edited" shown/sorted in the UI; quiz results and favourites deliberately don't bump it. */
   updatedAt: number
+  /** Sync clock: bumped by every local change (including quiz/favourite). Merges keep the larger one. */
+  changedAt: number
 }
 
 /**
@@ -80,14 +83,28 @@ export interface OptionItem {
   listKey: OptionListKey
   name: string
   order: number
+  /** Sync clock; seeded defaults start at 0 so any user edit wins over another device's defaults. */
+  changedAt: number
 }
+
+/** Remembers a deletion so sync can propagate it instead of the record coming back from another device. */
+export interface Tombstone {
+  key: string // `${table}:${id}`
+  table: 'plants' | 'options'
+  id: string
+  deletedAt: number
+}
+
+export const tombstoneKey = (table: Tombstone['table'], id: string) => `${table}:${id}`
 
 export const DEFAULT_OPTIONS: Record<OptionListKey, string[]> = {
   plantType: ['喬木', '灌木', '草本', '藤本', '蕨類', '多肉', '水生', '竹類'],
   environment: ['路旁', '公園', '庭園', '林地', '溪邊', '海岸', '田野', '山坡', '盆栽'],
 }
 
-export function emptyPlant(): Omit<Plant, 'id' | 'createdAt' | 'updatedAt'> {
+export type PlantFields = Omit<Plant, 'id' | 'createdAt' | 'updatedAt' | 'changedAt'>
+
+export function emptyPlant(): PlantFields {
   return {
     name: '',
     scientificName: '',
@@ -124,6 +141,7 @@ export function normalizePlant(raw: Partial<Plant> & { id: string }): Plant {
     keyFeatures: keyFeatures.slice(0, KEY_FEATURE_COUNT),
     createdAt: raw.createdAt ?? now,
     updatedAt: raw.updatedAt ?? now,
+    changedAt: raw.changedAt ?? raw.updatedAt ?? now,
   }
 }
 

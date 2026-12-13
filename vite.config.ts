@@ -33,6 +33,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico}'],
+        // Sync API calls must always hit the network, never the SPA fallback.
+        navigateFallbackDenylist: [/^\/api\//],
       },
     }),
   ],

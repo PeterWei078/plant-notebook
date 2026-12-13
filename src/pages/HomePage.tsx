@@ -11,6 +11,7 @@ import {
 } from '../db/types'
 import { TopBar } from '../components/TopBar'
 import { PlantCard } from '../components/PlantCard'
+import { SyncButton } from '../components/SyncButton'
 import { OptionChips } from '../components/OptionChips'
 import { currentMonth } from '../utils/months'
 import { useSessionState } from '../utils/sessionState'
@@ -90,7 +91,7 @@ export function HomePage() {
 
   return (
     <>
-      <TopBar title="拈花惹草" subtitle={plants ? `${plants.length} 種` : undefined} />
+      <TopBar title="拈花惹草" subtitle={plants ? `${plants.length} 種` : undefined} action={<SyncButton />} />
       <main className="page-content">
         <div className="search-row">
           <input

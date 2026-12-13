@@ -7,6 +7,7 @@ import { OPTION_LIST_LABELS, type OptionItem, type OptionListKey } from '../db/t
 import { TopBar } from '../components/TopBar'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Toast } from '../components/Toast'
+import { SyncSection } from '../components/SyncSection'
 import { downloadJson, exportToJson, importFromJson, type ImportMode, type ImportResult } from '../utils/exportImport'
 
 function OptionListEditor({ listKey, options, plantsUsing }: { listKey: OptionListKey; options: OptionItem[]; plantsUsing: (id: string) => number }) {
@@ -154,6 +155,9 @@ export function SettingsPage() {
           </div>
         </section>
 
+        <div className="section-title">雲端同步</div>
+        <SyncSection onMessage={setToast} />
+
         <div className="section-title">選項清單</div>
         {(Object.keys(OPTION_LIST_LABELS) as OptionListKey[]).map((key) => (
           <OptionListEditor key={key} listKey={key} options={(options ?? []).filter((o) => o.listKey === key)} plantsUsing={plantsUsing} />
@@ -164,7 +168,7 @@ export function SettingsPage() {
           <button className="btn btn-primary" onClick={handleExport} disabled={busy}>
             ⬇️ 匯出 JSON 備份（含照片）
           </button>
-          <p className="hint">資料只存在這支手機的瀏覽器裡。換手機、清除瀏覽器資料前，請先匯出備份。</p>
+          <p className="hint">未設定雲端同步時，資料只存在這支手機的瀏覽器裡。換手機、清除瀏覽器資料前，請先匯出備份。</p>
         </section>
 
         <section className="form-card">

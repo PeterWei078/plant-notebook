@@ -1,6 +1,6 @@
 import { db } from './db'
 import { generateId } from '../utils/id'
-import type { OptionItem, OptionListKey } from './types'
+import { tombstoneKey, type OptionItem, type OptionListKey } from './types'
 
 export const optionsRepo = {
   async list(listKey?: OptionListKey): Promise<OptionItem[]> {
@@ -11,7 +11,7 @@ export const optionsRepo = {
   async create(listKey: OptionListKey, name: string): Promise<OptionItem> {
     const existing = await db.options.where('listKey').equals(listKey).toArray()
     const maxOrder = existing.reduce((m, o) => Math.max(m, o.order), -1)
-    const option: OptionItem = { id: generateId(), listKey, name, order: maxOrder + 1 }
+    const option: OptionItem = { id: generateId(), listKey, name, order: maxOrder + 1, changedAt: Date.now() }
     await db.options.add(option)
     return option
   },
@@ -24,7 +24,7 @@ export const optionsRepo = {
   },
 
   async rename(id: string, name: string): Promise<void> {
-    await db.options.update(id, { name })
+    await db.options.update(id, { name, changedAt: Date.now() })
   },
 
   /** Swap order with the neighbour in the given direction. */
@@ -38,21 +38,33 @@ export const optionsRepo = {
       const index = siblings.findIndex((o) => o.id === id)
       const neighbour = siblings[index + direction]
       if (!neighbour) return
-      await db.options.update(option.id, { order: neighbour.order })
-      await db.options.update(neighbour.id, { order: option.order })
+      const now = Date.now()
+      await db.options.update(option.id, { order: neighbour.order, changedAt: now })
+      await db.options.update(neighbour.id, { order: option.order, changedAt: now })
     })
   },
 
   async remove(id: string): Promise<void> {
-    await db.options.delete(id)
+    await db.transaction('rw', db.options, db.tombstones, async () => {
+      await db.options.delete(id)
+      await db.tombstones.put({ key: tombstoneKey('options', id), table: 'options', id, deletedAt: Date.now() })
+    })
   },
 
+  /** Backup "覆蓋" import: the imported set becomes the truth on every synced device. */
   async replaceAll(options: OptionItem[]): Promise<void> {
+    const now = Date.now()
+    const keep = new Set(options.map((o) => o.id))
+    const removed = (await db.options.toCollection().primaryKeys()).filter((id) => !keep.has(id))
+    await db.tombstones.bulkPut(removed.map((id) => ({ key: tombstoneKey('options', id), table: 'options' as const, id, deletedAt: now })))
     await db.options.clear()
-    if (options.length) await db.options.bulkAdd(options)
+    if (options.length) await db.options.bulkAdd(options.map((o) => ({ ...o, changedAt: now })))
+    await db.tombstones.bulkDelete(options.map((o) => tombstoneKey('options', o.id)))
   },
 
   async mergeAll(options: OptionItem[]): Promise<void> {
-    if (options.length) await db.options.bulkPut(options)
+    const now = Date.now()
+    if (options.length) await db.options.bulkPut(options.map((o) => ({ ...o, changedAt: now })))
+    await db.tombstones.bulkDelete(options.map((o) => tombstoneKey('options', o.id)))
   },
 }

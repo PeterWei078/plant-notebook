@@ -15,13 +15,15 @@ npm run preview   # serve the production build
 npm run lint      # oxlint (one known warning in BlobImage: the object-URL effect pattern, intentional)
 ```
 
-Deployment is GitHub (`plant-notebook`) → Vercel; pushing to `main` auto-deploys. Throwaway tooling (`sharp` for icons, `playwright` for browser checks) is installed in a scratch directory, never in this repo's `package.json`.
+Deployment is GitHub (`plant-notebook`) → Vercel; pushing to `main` auto-deploys. Cloud sync needs the private Vercel Blob store `plant-notebook-sync` connected to the project (env `BLOB_READ_WRITE_TOKEN`). Throwaway tooling (`sharp` for icons, `playwright` for browser checks) is installed in a scratch directory, never in this repo's `package.json`.
 
 ## Architecture
 
-**Storage: Dexie (IndexedDB), on-device only.** `src/db/db.ts` defines two tables: `plants` and `options`. Photos are stored as raw `Blob`s inside each plant's `photos` array (max 3, `coverPhotoId` points at one of them; `coverPhoto()` in `types.ts` falls back to the first). Schema changes go in a new `this.version(n).stores(...).upgrade(...)` — never edit a shipped version.
+**Storage: Dexie (IndexedDB), on-device, optionally synced.** `src/db/db.ts` defines `plants`, `options`, `tombstones` (deletions, for sync) and `meta` (device-local settings such as sync credentials; never exported or synced). Photos are stored as raw `Blob`s inside each plant's `photos` array (max 3, `coverPhotoId` points at one of them; `coverPhoto()` in `types.ts` falls back to the first). Schema changes go in a new `this.version(n).stores(...).upgrade(...)` — never edit a shipped version (v2 added sync: `changedAt`, `tombstones`, `meta`).
 
-**Repository layer.** `plantsRepo.ts` / `optionsRepo.ts` are the only writers. Pages read reactively with `useLiveQuery` directly on `db.*`. If cloud sync is added later, only the repos change.
+**Repository layer.** `plantsRepo.ts` / `optionsRepo.ts` are the only writers. Pages read reactively with `useLiveQuery` directly on `db.*`. **Every write must bump `changedAt`** (the sync clock — separate from `updatedAt`, which quiz/favourite deliberately don't touch) and **every delete must write a tombstone**, or sync will lose the change / resurrect the record.
+
+**Cloud sync (`src/utils/sync.ts`, `api/sync.ts`, `api/photo.ts`).** Manual only (user's explicit requirement): the 立即同步 button in Settings and the ⟳ on the home top bar (pink dot = unsynced local changes). Architecture copied from `../西洋藝術史`: a passphrase → PBKDF2 → cloud id + AES-GCM key; the server only stores ciphertext. Plants (photo bytes stripped), options and tombstones go in one gzipped encrypted file with ETag optimistic locking (412 → re-pull and merge); each photo is encrypted once under its own id. One sync = pull → merge per record (larger `changedAt` wins; a tombstone wins if not older) → dedupe same-name options (smallest id kept, plants repointed) → upload new photos → push → delete cloud photos nothing references. A photo the pulled file doesn't reference is treated as possibly deleted and re-uploaded if still used locally. If the sync file format changes, bump its `version` and keep reading the old one. `npm run dev` doesn't serve `api/` — use `vercel dev`, or proxy `/api` to a mock server.
 
 **Option lists are one generic table.** Plant type (single-select) and habitat (multi-select) both live in `options`, distinguished by `listKey`. To add another user-editable list: add a key to `OptionListKey`, `OPTION_LIST_LABELS` and `DEFAULT_OPTIONS` in `types.ts` — `ensureDefaultOptions()` seeds any empty list, and Settings renders an editor for every key automatically. Seeding runs inside one transaction because StrictMode double-invokes effects (the sibling project hit a duplication bug here). Deleting an option calls `plantsRepo.detachOption` so plants never reference a missing id.
 
@@ -35,7 +37,7 @@ Deployment is GitHub (`plant-notebook`) → Vercel; pushing to `main` auto-deplo
 
 **Routing.** `HashRouter` (no server rewrites needed). Routes: `/`, `/plant/new`, `/plant/:id`, `/plant/:id/edit`, `/quiz`, `/settings`. Bottom nav shows on `/`, `/quiz`, `/settings`. Saving the form returns to `/` (same product decision as the sibling app). The home grid card shows only the Chinese name; scientific/family/alias/English names appear on the detail page only (user's explicit requirement).
 
-**Photos.** `PhotoManager` uses `<input type="file" accept="image/*" multiple>` with **no `capture` attribute** — `capture` makes iOS skip the photo library. Images are compressed to ≤1280px JPEG by `compressImage` before storage.
+**Photos.** `PhotoManager` uses `<input type="file" accept="image/*" multiple>` with **no `capture` attribute** — `capture` makes iOS skip the photo library. Photos can also be pasted: the 貼上照片 tile (Clipboard API; iOS shows its own 貼上 bubble first) or ⌘V/Ctrl+V anywhere on the form (only image data is intercepted, text pastes pass through). Every source is compressed to ≤1280px JPEG by `compressImage`, which paints a white background first so transparent PNGs don't turn black.
 
 **Icons.** `public/` PNGs + `favicon.svg` were generated from an SVG drawn in a throwaway script (variant B: sunny yellow→orange gradient, large magenta flower, small magnifier bottom-right showing the magnified stamen). "any" icons are full-bleed with no baked-in rounding; the maskable icon scales the art to 74% for Android's circle crop. Re-verify both masks if redesigning.
 
